@@ -1,0 +1,86 @@
+Clash 分流监控 — macOS / Clash Verge Rev
+
+用途
+每 3 秒只读获取 Mihomo 当前连接，按独立规则核对实际 chains。
+不修改 Clash 配置、不自动切换节点、不阻断连接、不主动访问被监控域名。
+Python 3.9+，无第三方依赖。
+
+开始使用
+1. 运行 Clash Verge Rev，并确保内核已启动。
+2. 在终端进入本文件所在目录。
+3. 执行：python3 route_watch.py --list
+   输出可使用的代理组和节点完整名称（含 emoji，必须完全匹配）。
+4. 编辑 config.json，把 example.com 和占位名称替换为自己的要求。
+   未填写实际域名与链路前，示例配置不提供有效的业务监控。
+5. 执行：python3 route_watch.py --test-notification
+   确认通知可见；若不可见，检查 macOS 通知权限/专注模式。日志仍有效。
+6. 执行：python3 route_watch.py --once
+   仅检查当前快照。退出码 0=采样中未见异常，2=发现异常，1=接口或配置故障。
+   0 不能证明历史流量或未被采样的连接正常。
+7. 执行：python3 route_watch.py
+   前台持续监控，Ctrl+C 停止。修改监控配置后重启脚本。
+
+规则格式
+checks 是数组，所有匹配的规则都会检查。
+match: exact=完整域名；suffix=本域及子域；keyword=域名包含关键词。
+value: 域名或关键词，不要填 URL、路径或端口。
+require_all: 实际 chains 必须包含这里的每一个完整名称。
+例如只要求经过指定组： ["家庭出口"]。
+若该组可能选错节点，要求组和节点同时存在： ["家庭出口", "住宅节点A"]。
+只检查组名无法保证组内节点正确，也不能验证实际公网 IP。
+要求直连可填写 ["DIRECT"]。
+链路数组可能按叶节点到上层组排列；脚本只判断成员，不判断排列方向。
+
+报警与日志
+桌面通知默认开启，notifications=false 可关闭。
+同一规则、域名及实际链路，300 秒内合并通知；持续异常到期再通知。
+新异常连接写入 route-watch.log，单文件 1MB，最多保留 3 个备份。
+日志含域名、代理组/节点及命中规则，保存在本机，分享前注意删减。
+接口故障和恢复单独通知；故障不是“分流正常”。
+
+连接 Clash
+自动读取 ~/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev/clash-verge.yaml
+每次采样重新读取控制接口路径及 secret，以适应内核重启。
+优先 Unix Socket，不要求开放 TCP 端口，不记录 secret。
+若安装路径不同，在 config.json 添加 core_config 指向实际 YAML 文件。
+该读取器仅支持这三个顶层配置键的常见单行 YAML 标量写法。
+可添加 socket_path 强制指定 Socket；如需 TCP，先确保无 Unix Socket 设置，
+并通过 controller 指定本机地址（例如 127.0.0.1:9090），不支持远程控制器。
+
+能力边界
+仅观察经过 Clash 的连接，包括 Clash 内部 DIRECT；完全绕过内核的流量不可见。
+短连接可能在两次采样间消失；这版允许遗漏，不提供完整流量审计。
+域名取 metadata.host，缺失时取 sniffHost；两者都没有时不做域名判断。
+--once 会显示无域名连接数量，不能把无域名连接视为已通过检查。
+在未产生相关连接时不会报警；不会主动测试分流。
+系统睡眠时不采样。代理组或节点改名后，需要更新独立监控配置。
+
+验证
+python3 -m unittest discover -s . -p 'test_*.py' -v
+包含域名边界、错误节点、DIRECT、未知域名、Unix Socket 及通知参数测试。
+首次使用建议先用测试域名，故意填写一个不存在的预期节点并产生持续连接，
+确认收到异常；随后恢复正确名称，用 --once 检查。无需改动 Clash 的实际分流。
+
+登录后自动后台运行（macOS LaunchAgent）
+在终端进入本目录，执行：./install-service.sh
+安装脚本会生成 ~/Library/LaunchAgents/local.clash-route-watch.plist，
+停止 monitor.pid 对应的旧监控进程，并立即启动后台服务。
+之后每次登录自动启动，进程退出自动重启；无需保持终端打开。
+Clash 暂不可用时会持续重试；本服务不会启动或更改 Clash。
+请保持本目录及 Python 安装路径不变；移动后重新执行安装脚本。
+状态：launchctl print gui/$(id -u)/local.clash-route-watch
+日志：tail -n 20 route-watch.log
+更新 config.json 后重启：launchctl kickstart -k gui/$(id -u)/local.clash-route-watch
+卸载：
+launchctl bootout gui/$(id -u)/local.clash-route-watch
+rm ~/Library/LaunchAgents/local.clash-route-watch.plist
+服务输出另存 service.stdout.log 和 service.stderr.log；这两个文件不自动轮转。
+
+原生 Mac 应用（macOS 13 或更高，支持 Apple 芯片和 Intel）
+打开项目中的 Clash Route Watch.app。首次启动会复制本项目的 config.json 到
+~/Library/Application Support/Clash Route Watch/，原脚本仍可使用原配置。
+建议先把应用移到“应用程序”文件夹，再启用登录启动。预览成功后点击“切换至应用监控”。
+如系统要求批准登录项，请批准后重试。旧服务配置将备份到应用数据目录。
+齿轮设置可导入或打开配置、控制登录启动及重复提醒。关闭窗口后仍在菜单栏运行。点击菜单栏图标可打开窗口、暂停或继续监控、退出应用。
+橙色表示当前仍有异常连接；红色表示无法检查。点击事件可见首次、最后观测时间。
+开发：./build-app.sh 构建通用 Mac 应用；./native/check.sh 验证监控逻辑。

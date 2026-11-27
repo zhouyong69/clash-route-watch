@@ -1,0 +1,12 @@
+{
+  "interval_seconds": 3,
+  "cooldown_seconds": 300,
+  "notifications": true,
+  "checks": [
+    {
+      "match": "suffix",
+      "value": "example.com",
+      "require_all": ["Example proxy group", "Example proxy node"]
+    }
+  ]
+}

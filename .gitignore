@@ -1,0 +1,9 @@
+/config.json
+/config.json.*
+*.log
+*.log.*
+*.pid
+__pycache__/
+*.py[cod]
+.DS_Store
+*.app/
